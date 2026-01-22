@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Categorized Loan Tracker</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <!-- Custom styles to enhance user experience -->
+    <style>
+        :root {
+            --primary-color: #0d6efd;
+            --success-color: #198754;
+            --bg-color: #f7f9fc;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            padding-top: 20px;
+            padding-bottom: 20px;
+        }
+
+        .container {
+            max-width: 1050px;
+        }
+
+        .loan-card {
+            border: none;
+            border-radius: 1rem;
+            box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.1);
+        }
+
+        .category-section {
+            margin-bottom: 2rem;
+            padding: 1.5rem;
+            border: 1px solid #e0e0e0;
+            border-radius: 0.75rem;
+            background-color: #fff;
+        }
+        
+        .loan-list-table th, .loan-list-table td {
+            vertical-align: middle;
+        }
+
+        .paid-row {
+            transition: all 0.3s ease;
+            background-color: #e9f7ef; /* Light green background */
+        }
+
+        .paid-row td {
+            text-decoration: line-through;
+            color: #6c757d !important;
+        }
+
+        .check-btn {
+            cursor: pointer;
+            transition: transform 0.1s ease;
+        }
+        .check-btn:hover {
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header class="text-center mb-4">
+            <h1 class="display-5 fw-bold text-primary">Categorized Loan & Debt Tracker</h1>
+            <p class="lead text-secondary">Organized by category, track your progress toward zero debt.</p>
+        </header>
+
+        <!-- Loan Input Form Card -->
+        <div class="card p-3 mb-4 loan-card">
+            <h2 class="card-title h4 mb-3">Add New Obligation</h2>
+            <form id="addLoanForm" class="row g-3">
+                <div class="col-md-4">
+                    <label for="loanName" class="form-label">Loan/Debt Name</label>
+                    <input type="text" class="form-control rounded-3" id="loanName" required placeholder="e.g., Student Loan, Credit Card">
+                </div>
+                <div class="col-md-2">
+                    <label for="loanCategory" class="form-label">Category</label>
+                    <select class="form-select rounded-3" id="loanCategory" required>
+                        <option value="">Select...</option>
+                        <option value="Credit Card">Credit Card</option>
+                        <option value="Personal">Personal Loan</option>
+                        <option value="Bank">Bank/Mortgage</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="loanAmount" class="form-label">Amount Owed ($)</label>
+                    <input type="number" step="0.01" class="form-control rounded-3" id="loanAmount" required placeholder="1,500.00">
+                </div>
+                <div class="col-md-2">
+                    <label for="loanDate" class="form-label">Date Acquired / Due</label>
+                    <input type="date" class="form-control rounded-3" id="loanDate">
+                </div>
+                <div class="col-md-1 d-flex align-items-end">
+                    <button type="submit" class="btn btn-primary w-100 rounded-3">Add</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Loan List Card (Main Display) -->
+        <div class="card p-4 loan-card">
+            <h2 class="card-title h4 mb-4">Obligations by Category</h2>
+
+            <!-- Dynamic content injection point for categories -->
+            <div id="categorySections">
+                <!-- Category sections will be injected here -->
+            </div>
+
+            <!-- Cumulative Summary -->
+            <div class="mt-4 pt-3 border-top text-end">
+                <span class="fw-bold me-2 h4 text-success">CUMULATIVE UNPAID TOTAL:</span>
+                <span id="cumulativeTotal" class="h3 mb-0 text-success">$0.00</span>
+            </div>
+        </div>
+    </div>
+    <script>
+        const STORAGE_KEY = 'categorizedLoanTrackerData';
+        const CATEGORIES = ['Credit Card', 'Personal', 'Bank'];
+        let loans = [];
+
+        // --- Local Storage Functions ---
+        function loadLoans() {
+            try {
+                const storedData = localStorage.getItem(STORAGE_KEY);
+                loans = storedData ? JSON.parse(storedData) : [];
+            } catch (e) {
+                console.error("Error loading data from localStorage:", e);
+                loans = [];
+            }
+        }
+
+        function saveLoans() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(loans));
+            } catch (e) {
+                console.error("Error saving data to localStorage:", e);
+                // Simple error message display
+                $('#categorySections').prepend('<div class="alert alert-danger">Could not save data! Please check your browser settings.</div>');
+            }
+        }
+
+        // --- Rendering Logic ---
+        function generateCategoryTable(category, filteredLoans) {
+            let tableBody = '';
+            let sectionTotal = 0;
+
+            if (filteredLoans.length === 0) {
+                tableBody = `<tr><td colspan="5" class="text-center text-muted py-3">No ${category} loans tracked yet.</td></tr>`;
+            } else {
+                // Sort: Unpaid loans first, then by date (most recent first)
+                filteredLoans.sort((a, b) => {
+                    if (a.paid !== b.paid) {
+                        return a.paid ? 1 : -1; // Unpaid (false) comes before Paid (true)
+                    }
+                    return new Date(b.date) - new Date(a.date);
+                });
+
+                filteredLoans.forEach(loan => {
+                    const isPaid = loan.paid;
+                    const rowClass = isPaid ? 'paid-row' : '';
+                    const checkIcon = isPaid ? '✔️' : '⚪';
+                    const checkTooltip = isPaid ? 'Mark as Unpaid' : 'Mark as Paid';
+                    const amount = parseFloat(loan.amount);
+
+                    if (!isPaid) {
+                        sectionTotal += amount;
+                    }
+
+                    tableBody += `
+                        <tr class="${rowClass}" data-id="${loan.id}">
+                            <td class="text-center">
+                                <i class="check-btn fs-4" title="${checkTooltip}">
+                                    ${checkIcon}
+                                </i>
+                            </td>
+                            <td class="text-truncate" style="max-width: 200px;">${loan.name}</td>
+                            <td class="fw-bold">$${amount.toFixed(2)}</td>
+                            <td>${loan.date || 'N/A'}</td>
+                            <td class="text-end">
+                                <button class="btn btn-sm btn-outline-danger delete-btn" data-id="${loan.id}">Remove</button>
+                            </td>
+                        </tr>
+                    `;
+                });
+            }
+            
+            // Generate the full section HTML
+            const sectionHtml = `
+                <div class="category-section" id="section-${category.replace(/\s/g, '')}">
+                    <h5 class="fw-bold mb-3">${category} (${filteredLoans.length} items)</h5>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle loan-list-table">
+                            <thead>
+                                <tr class="table-light">
+                                    <th scope="col" class="text-center" style="width: 10%;">Paid?</th>
+                                    <th scope="col" style="width: 35%;">Name</th>
+                                    <th scope="col" style="width: 25%;">Amount</th>
+                                    <th scope="col" style="width: 20%;">Date</th>
+                                    <th scope="col" class="text-end" style="width: 10%;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${tableBody}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="text-end mt-2 pt-2 border-top">
+                        <span class="fw-bold me-2">Section Unpaid Total:</span>
+                        <span class="h5 mb-0 text-danger">$${sectionTotal.toFixed(2)}</span>
+                    </div>
+                </div>
+            `;
+
+            return { html: sectionHtml, total: sectionTotal };
+        }
+
+        function renderLoans() {
+            const $sectionsContainer = $('#categorySections');
+            $sectionsContainer.empty();
+            let cumulativeTotal = 0;
+
+            CATEGORIES.forEach(category => {
+                const categoryLoans = loans.filter(loan => loan.category === category);
+                const result = generateCategoryTable(category, categoryLoans);
+                
+                $sectionsContainer.append(result.html);
+                cumulativeTotal += result.total;
+            });
+
+            // Update cumulative total
+            $('#cumulativeTotal').text(`$${cumulativeTotal.toFixed(2)}`);
+        }
+
+        // --- Action Handlers ---
+        function togglePaidStatus(id) {
+            const loanIndex = loans.findIndex(loan => loan.id === id);
+            if (loanIndex !== -1) {
+                loans[loanIndex].paid = !loans[loanIndex].paid;
+                saveLoans();
+                renderLoans();
+            }
+        }
+
+        function deleteLoan(id) {
+            const initialLength = loans.length;
+            loans = loans.filter(loan => loan.id !== id);
+
+            if (loans.length < initialLength) {
+                saveLoans();
+                renderLoans();
+            } else {
+                console.error("Loan not found or could not be deleted.");
+            }
+        }
+
+        // --- Initialization ---
+        $(document).ready(function() {
+            loadLoans();
+            renderLoans();
+
+            // 1. Handle Form Submission
+            $('#addLoanForm').on('submit', function(e) {
+                e.preventDefault();
+
+                const name = $('#loanName').val().trim();
+                const category = $('#loanCategory').val();
+                const amount = parseFloat($('#loanAmount').val());
+                const date = $('#loanDate').val();
+
+                if (!name || !category || isNaN(amount) || amount <= 0) {
+                    console.warn("Invalid input.");
+                    return;
+                }
+
+                const newLoan = {
+                    id: crypto.randomUUID(),
+                    name: name,
+                    category: category,
+                    amount: amount.toFixed(2),
+                    date: date,
+                    paid: false
+                };
+
+                loans.push(newLoan);
+                saveLoans();
+                renderLoans();
+
+                $('#addLoanForm')[0].reset();
+            });
+
+            // 2. Handle Paid Status Toggle and Deletion (Delegated Events)
+            $('#categorySections').on('click', '.check-btn', function() {
+                const loanId = $(this).closest('tr').data('id');
+                togglePaidStatus(loanId);
+            });
+
+            $('#categorySections').on('click', '.delete-btn', function() {
+                const loanId = $(this).data('id');
+                deleteLoan(loanId);
+            });
+        });
+    </script>
+
+    <!-- Bootstrap 5 JS CDN (Fixed integrity attribute) -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" xintegrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eWq/p+69RzAeGq" crossorigin="anonymous"></script>
+
+</body>
+</html>
